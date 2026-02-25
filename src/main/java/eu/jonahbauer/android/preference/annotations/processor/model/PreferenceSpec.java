@@ -49,6 +49,7 @@ public class PreferenceSpec {
 
     TypeMirror serializedType;
     TypeMirror deserializedType;
+    boolean export;
 
     public static PreferenceSpec create(Context context, int index, Preference preference) {
         if (!check(context, preference)) return null;
@@ -70,6 +71,7 @@ public class PreferenceSpec {
         this.serializer = serializerSpec.getSerializer();
         this.serializedType = serializerSpec.getSerializedType();
         this.deserializedType = serializerSpec.getDeserializedType();
+        this.export = preference.export();
 
         var sharedPreferences = context.getSharedPreferences();
         var fluent = context.isFluent();

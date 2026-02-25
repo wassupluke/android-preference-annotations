@@ -91,6 +91,66 @@ public class PreferenceAnnotationProcessorTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    public void testExportEntries() throws Exception {
+        var compilation = compile("input/TestPreferences.java");
+        assertThat(compilation).succeededWithoutWarnings();
+
+        var classLoader = new CompilationClassLoader(PreferenceAnnotationProcessorTest.class.getClassLoader(), compilation);
+        var clazz = classLoader.loadClass("eu.jonahbauer.android.preference.annotations.generated.TestPreferences");
+
+        var init = clazz.getMethod("init", SharedPreferences.class, android.content.res.Resources.class);
+        init.invoke(null, sharedPreferences, resources);
+
+        var getExportEntries = clazz.getMethod("getExportEntries");
+        var entries = (Map<String, String>) getExportEntries.invoke(null);
+
+        // void prefs should not be in export entries
+        assertFalse(entries.containsValue(null));
+        assertFalse(entries.containsKey(PREFERENCES_GENERAL_VOID));
+
+        // all non-void prefs should be present with correct types
+        assertEquals("boolean", entries.get(PREFERENCES_GENERAL_BOOLEAN));
+        assertEquals("int", entries.get(PREFERENCES_GENERAL_BYTE));
+        assertEquals("int", entries.get(PREFERENCES_GENERAL_SHORT));
+        assertEquals("int", entries.get(PREFERENCES_GENERAL_CHAR));
+        assertEquals("int", entries.get(PREFERENCES_GENERAL_INT));
+        assertEquals("long", entries.get(PREFERENCES_GENERAL_LONG));
+        assertEquals("float", entries.get(PREFERENCES_GENERAL_FLOAT));
+        assertEquals("long", entries.get(PREFERENCES_GENERAL_DOUBLE));
+        assertEquals("String", entries.get(PREFERENCES_GENERAL_STRING));
+        assertEquals("Set<String>", entries.get(PREFERENCES_GENERAL_SET));
+
+        // should be unmodifiable
+        assertThrows(UnsupportedOperationException.class, () -> entries.put("foo", "bar"));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void testExportExcludesNonExportable() throws Exception {
+        var compilation = compile("input/TestPreferencesExport.java");
+        assertThat(compilation).succeededWithoutWarnings();
+
+        var classLoader = new CompilationClassLoader(PreferenceAnnotationProcessorTest.class.getClassLoader(), compilation);
+        var clazz = classLoader.loadClass("eu.jonahbauer.android.preference.annotations.generated.TestPreferences");
+
+        var init = clazz.getMethod("init", SharedPreferences.class, android.content.res.Resources.class);
+        init.invoke(null, sharedPreferences, resources);
+
+        var getExportEntries = clazz.getMethod("getExportEntries");
+        var entries = (Map<String, String>) getExportEntries.invoke(null);
+
+        // export = true prefs should be present
+        assertEquals("boolean", entries.get(PREFERENCES_GENERAL_BOOLEAN));
+        assertEquals("String", entries.get(PREFERENCES_GENERAL_STRING));
+
+        // export = false pref should be absent
+        assertFalse(entries.containsKey(PREFERENCES_GENERAL_INT));
+
+        assertEquals(2, entries.size());
+    }
+
+    @Test
     public void testSuccessfulCompilationWithNonFluentAccessors() throws Exception {
         var compilation = compile("input/TestPreferencesNonFluent.java");
         assertThat(compilation).succeededWithoutWarnings();

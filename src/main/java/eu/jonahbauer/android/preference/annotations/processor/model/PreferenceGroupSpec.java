@@ -15,6 +15,7 @@ public class PreferenceGroupSpec {
     FieldSpec field;
     MethodSpec accessor;
     TypeSpec type;
+    java.util.List<PreferenceSpec> preferenceSpecs;
 
     public static PreferenceGroupSpec create(Context context, int index, PreferenceGroup group) {
         if (!check(context, group)) return null;
@@ -52,7 +53,7 @@ public class PreferenceGroupSpec {
 
         var field = field(index, name);
         var accessor = accessor(context, group.name(), field, context.getSharedPreferences());
-        return new PreferenceGroupSpec(name, field, accessor, type.build());
+        return new PreferenceGroupSpec(name, field, accessor, type.build(), preferenceSpecs);
     }
 
     public void apply(TypeSpec.Builder builder) {

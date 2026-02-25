@@ -10,6 +10,9 @@ import lombok.Value;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.type.TypeKind;
+import java.util.ArrayList;
+import java.util.List;
 
 @Value
 public class PreferencesSpec {
@@ -47,10 +50,12 @@ public class PreferencesSpec {
 
         // group classes, fields, accessors and init statements
         var groups = root.value();
+        var groupSpecs = new ArrayList<PreferenceGroupSpec>();
         for (int i = 0; i < groups.length; i++) {
             var spec = PreferenceGroupSpec.create(context, i, groups[i]);
             if (spec == null) continue;
 
+            groupSpecs.add(spec);
             spec.apply(builder);
 
             initMethod.addStatement("$N = new $T(pResources)", spec.getField(), spec.getName());
@@ -59,6 +64,7 @@ public class PreferencesSpec {
         builder.addMethod(initMethod.build());
         builder.addMethod(clear(sharedPreferencesField));
         builder.addMethod(getSharedPreferences(sharedPreferencesField));
+        builder.addMethod(getExportEntries(sharedPreferencesField, groupSpecs));
 
         return new PreferencesSpec(JavaFile.builder(name.packageName(), builder.build()).indent("    ").build());
     }
@@ -127,6 +133,63 @@ public class PreferencesSpec {
         return addInitCheck(builder, sharedPreferencesField)
                 .addStatement("return $N", sharedPreferencesField)
                 .build();
+    }
+
+    private static MethodSpec getExportEntries(FieldSpec sharedPreferencesField, List<PreferenceGroupSpec> groupSpecs) {
+        var mapType = ParameterizedTypeName.get(
+                ClassName.get(java.util.Map.class),
+                ClassName.get(String.class),
+                ClassName.get(String.class)
+        );
+        var linkedHashMapType = ParameterizedTypeName.get(
+                ClassName.get(java.util.LinkedHashMap.class),
+                ClassName.get(String.class),
+                ClassName.get(String.class)
+        );
+
+        var builder = MethodSpec.methodBuilder("getExportEntries")
+                .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+                .returns(mapType)
+                .addJavadoc("Returns an unmodifiable map of exportable preference keys to their SharedPreferences type names.\n")
+                .addJavadoc("<p>The type names are: {@code \"boolean\"}, {@code \"int\"}, {@code \"long\"}, {@code \"float\"},\n")
+                .addJavadoc("{@code \"String\"}, {@code \"Set<String>\"}.</p>\n")
+                .addJavadoc("@return an unmodifiable map of exportable preference keys to their type names\n")
+                .addJavadoc("@throws $T if this preference class has not yet been initialized.\n", ClassNames.ILLEGAL_STATE_EXCEPTION);
+
+        addInitCheck(builder, sharedPreferencesField);
+
+        builder.addStatement("$T entries = new $T<>()", mapType, ClassName.get(java.util.LinkedHashMap.class));
+
+        for (var groupSpec : groupSpecs) {
+            for (var prefSpec : groupSpec.getPreferenceSpecs()) {
+                if (!prefSpec.isExport()) continue;
+                if (prefSpec.getSerializedType().getKind() == TypeKind.VOID) continue;
+
+                var typeName = getSharedPreferencesTypeName(prefSpec.getSerializedType());
+                builder.addStatement("entries.put($N.keys().$N(), $S)",
+                        groupSpec.getField(),
+                        prefSpec.getName(),
+                        typeName
+                );
+            }
+        }
+
+        builder.addStatement("return $T.unmodifiableMap(entries)", ClassName.get(java.util.Collections.class));
+        return builder.build();
+    }
+
+    private static String getSharedPreferencesTypeName(javax.lang.model.type.TypeMirror type) {
+        switch (type.getKind()) {
+            case BOOLEAN: return "boolean";
+            case BYTE: case CHAR: case SHORT: case INT: return "int";
+            case LONG: return "long";
+            case FLOAT: return "float";
+            case DOUBLE: return "long"; // stored as long via doubleToRawLongBits
+            default:
+                var typeStr = type.toString();
+                if ("java.util.Set<java.lang.String>".equals(typeStr)) return "Set<String>";
+                return "String";
+        }
     }
 
     static MethodSpec.Builder addInitCheck(MethodSpec.Builder builder, FieldSpec sharedPreferencesField) {
